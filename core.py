@@ -104,12 +104,13 @@ def color_for(label: str, labels: list[str]) -> str:
 # ----------------------------------------------------------------- parser
 _AMT = r"(?:Ksh|KES|Kshs|KSh)\.?\s*"
 ORDER_RE = re.compile(
-    r"(?:(?P<side1>buy|sell)\s+order\s+of|(?P<side2>bought|sold))\s+(?P<shares>\d[\d,]*\.?\d*)\s+(?:of\s+)?"
-    r"(?P<ticker>[A-Za-z]{2,8})\s+shares?\s+"
+    r"\b(?P<side>buy|bought|sell|sold|purchased?|sale)\b(?:\s+order)?(?:\s+(?:of|for))?\s+"
+    r"(?P<shares>\d[\d,]*\.?\d*)\s+(?:(?:of|for)\s+)?(?P<ticker>[A-Za-z]{2,8})\s+shares?\s+"
     r"(?:valued\s+at|worth|for|at)\s+" + _AMT + r"(?P<kes>\d[\d,]*\.?\d*)", re.I)
-REF_RE = re.compile(r"(?i:via|ref(?:erence)?(?:\s*(?:no|number|id)\.?)?)\s*:?\s*"
-                    r"(?:(?i:transaction|txn)(?:\s+(?i:code|id|ref(?:erence)?|no\.?|number))?\s*[:#]?\s*)?"
-                    r"(?P<ref>[A-Z0-9]{8,14})\b")
+# "via UKRDW3SYTM", "via transaction code UKUDW47784", "via txn code X", "via code X", "Ref: X", "reference no. X"
+REF_RE = re.compile(
+    r"\b(?i:via|ref(?:erence)?|txn|transaction|trans)(?:\s+(?i:transaction|txn|trans))?"
+    r"(?:\s+(?i:code|id|ref(?:erence)?|no\.?|number))?\s*[:#]?\s*(?P<ref>[A-Z0-9]{8,14})\b")
 FEE_RE = re.compile(r"(?i)(?:fees?|charges?|commission)\D{0,20}?" + _AMT + r"(\d[\d,]*\.?\d*)")
 _STOP = {"KSH", "KES", "NSE", "CDS", "CDSC", "THE", "YOUR", "DEAR", "ZIIDI", "MPESA", "NET", "TAX", "WHT", "SMS",
          "PAID", "FROM", "HAS", "BEEN"}
@@ -184,9 +185,11 @@ def parse_messages(text: str) -> list[dict]:
         rest = text[m.end():end]
         seg = re.split(r"\.\s", rest, maxsplit=1)[0]
         prefix = re.split(r"\.\s", text[:m.start()])[-1]
-        status = _status(seg) or _status(prefix) or ("EXECUTED" if m.group("side2") else "PENDING")
+        word = m.group("side").lower()
+        # keyword after the match, else before it ("You have successfully bought ..."), else tense of the verb
+        status = _status(seg) or _status(prefix) or ("EXECUTED" if word in ("bought", "sold", "purchased") else "PENDING")
         shares, kes = _num(m.group("shares")), _num(m.group("kes"))
-        side = (m.group("side1") or ("BUY" if m.group("side2").lower() == "bought" else "SELL")).upper()
+        side = "BUY" if word.startswith(("buy", "bought", "purch")) else "SELL"
         ref = _ref(seg, rest, prefix, text if len(ms) == 1 else "")
         if not ref:
             ref = "NOREF" + hashlib.md5(f"{side}{m.group('ticker')}{shares}{kes}{ts:%Y%m%d}".encode()).hexdigest()[:6].upper()
